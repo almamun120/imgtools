@@ -1,0 +1,54 @@
+name: Android Debug Build
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # ubuntu-latest already ships the Android SDK; just accept licenses
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Generate icons & splash
+        run: |
+          node scripts/make-assets.mjs
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Add Android platform (if missing)
+        run: |
+          [ -d android ] || npx cap add android
+          node scripts/patch-android.mjs
+          npx capacitor-assets generate --android
+          npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-tools-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
